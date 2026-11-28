@@ -1,7 +1,6 @@
 # Drone Vision Pipeline: small-object detection and tracking from aerial video
 
-<!-- Replace with your GIF after the Colab / Kaggle run: assets/demo.gif -->
-![Demo: YOLO26 + BoT-SORT tracking on VisDrone](assets/demo.gif)
+![Demo: YOLO26s + BoT-SORT tracking on VisDrone-MOT, with track IDs](assets/demo.gif)
 
 An end-to-end computer vision pipeline for drone footage: **detect** tiny objects, **track** them while the camera moves, and **run on a CPU** like an onboard computer. Built on public data (VisDrone2019) for dual-use applications such as traffic monitoring, search and rescue and infrastructure inspection.
 
@@ -29,58 +28,89 @@ flowchart LR
 
 ## Results
 
-> Fill these in from `results/comparison.md` (written by `scripts/compare.py`) after the Colab or Kaggle runs. Keep the numbers honest: small objects are the hard part, and showing that is the point.
+YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with Ultralytics 8.4.220. Raw numbers: [`results/`](results/); all tables below: [`results/comparison.md`](results/comparison.md). RF-DETR rows are in progress.
 
 ### Detection: VisDrone2019-DET val (548 images, 640 px)
 
-| Model | mAP50 | mAP50-95 | AP small | AP medium | AP large | ms / image (T4) |
-|---|---|---|---|---|---|---|
-| YOLO26s | TBD | TBD | TBD | TBD | TBD | TBD |
-| YOLO26s + sliced inference | TBD | TBD | TBD | TBD | TBD | TBD |
-| RF-DETR-S | TBD | TBD | TBD | TBD | TBD | TBD |
-| RF-DETR-S + sliced inference | TBD | TBD | TBD | TBD | TBD | TBD |
+| Model | mAP50 | mAP50-95 | AP small | AP medium | AP large | AR small | ms / image (T4) |
+|---|---|---|---|---|---|---|---|
+| YOLO26s | 0.365 | 0.213 | 0.123 | 0.318 | **0.492** | 0.199 | **13** |
+| YOLO26s + sliced inference | **0.453** | **0.268** | **0.186** | **0.365** | 0.479 | **0.331** | 76 |
+| RF-DETR-S | pending | | | | | | |
+| RF-DETR-S + sliced inference | pending | | | | | | |
 
-About **69 %** of ground-truth boxes in VisDrone val are *small* (< 32 x 32 px), so **AP small** is the column to read.
+**69 %** of ground-truth boxes in VisDrone val are *small* (< 32 x 32 px), so **AP small** is the column to read. Sliced inference raises it by **51 %** (0.123 → 0.186) and small-object recall by 66 %, for about 6x the GPU time.
 
-- Same data, same 640 px input, same COCO evaluation code (up to 500 detections per image) for every row. `scripts/compare.py` builds this table and the per-class AP50 table from `results/detection_*.json`.
-- Sliced inference: overlapping 640 px tiles (20 % overlap) at full resolution, plus the downscaled full frame. Boxes cut by an inner tile edge are dropped, and the rest are merged with class-wise NMS (IoU 0.5). It costs one forward pass per tile, so it is reported with its speed.
+| AP50 per class | pedestrian | people | bicycle | car | van | truck | tricycle | awning-tricycle | bus | motor |
+|---|---|---|---|---|---|---|---|---|---|---|
+| YOLO26s | 0.44 | 0.31 | 0.12 | 0.78 | 0.34 | 0.34 | 0.25 | 0.11 | 0.49 | 0.46 |
+| YOLO26s + sliced | 0.60 | 0.40 | 0.21 | 0.86 | 0.45 | 0.39 | 0.33 | 0.16 | 0.58 | 0.55 |
+
+- Same COCO evaluation code (pycocotools, up to 500 detections per image) for every row. Ultralytics' built-in validation reports 0.398 mAP50 / 0.229 mAP50-95 for the same weights; its metric implementation differs from pycocotools, so only the pycocotools numbers are compared here.
+- Sliced inference: overlapping 640 px tiles (20 % overlap) at full resolution, plus the downscaled full frame. Boxes cut by an inner tile edge are dropped, and the rest are merged with class-wise NMS (IoU 0.5).
 - RF-DETR returns at most 300 boxes per pass (its query count). Slicing removes that cap on crowded frames.
 
-### Tracking: VisDrone2019-MOT val (7 sequences, 5 scored classes)
+<details>
+<summary>Training curves and sample predictions</summary>
 
-Each cell: **MOTA / IDF1 / ID switches**, over all 7 sequences.
+![Training curves](assets/results.png)
+![Predictions on a validation batch](assets/val_batch0_pred.jpg)
+</details>
+
+### Tracking: VisDrone2019-MOT val (7 sequences, 2,846 frames, 5 scored classes)
+
+Each cell: **MOTA / IDF1 / ID switches** over all 7 sequences. ByteTrack and BoT-SORT use detection threshold 0.4, their best in the sweep below; TrackTrack gives the same result at every tested threshold.
 
 | Detector | ByteTrack | BoT-SORT | TrackTrack |
 |---|---|---|---|
-| YOLO26s | TBD | TBD | TBD |
-| YOLO26s + sliced | TBD | TBD | TBD |
-| RF-DETR-S | TBD | TBD | TBD |
-| RF-DETR-S + sliced | TBD | TBD | TBD |
+| YOLO26s | 31.9 / 51.8 / 772 | 33.8 / 59.5 / 282 | **41.8 / 59.6 / 67** |
+| YOLO26s + sliced | 1.1 / 45.1 / 1202 | -1.0 / 52.4 / 549 | 28.6 / 58.1 / 184 |
+| RF-DETR-S | pending | | |
+| RF-DETR-S + sliced | pending | | |
+
+Throughput on the T4 (detection + tracking, Colab's 2 CPU cores): **45 FPS** with ByteTrack, **19 FPS** with BoT-SORT and TrackTrack, whose camera-motion compensation (sparse optical flow on the full frame) runs on the CPU. With sliced detection: 4–5 FPS.
+
+<details>
+<summary>Detection-threshold sweep (MOTA / IDF1 / ID switches)</summary>
+
+| Detector, threshold | ByteTrack | BoT-SORT | TrackTrack |
+|---|---|---|---|
+| YOLO26s, 0.1 | 18.7 / 48.6 / 997 | 17.1 / 54.4 / 419 | 41.9 / 59.7 / 70 |
+| YOLO26s, 0.25 | 22.5 / 49.6 / 985 | 21.9 / 56.2 / 427 | 41.9 / 59.7 / 70 |
+| YOLO26s, 0.4 | 31.9 / 51.8 / 772 | 33.8 / 59.5 / 282 | 41.8 / 59.6 / 67 |
+| YOLO26s + sliced, 0.1 | -30.3 / 39.9 / 1423 | -40.2 / 45.0 / 784 | 27.1 / 58.1 / 186 |
+| YOLO26s + sliced, 0.25 | -20.1 / 41.6 / 1488 | -27.2 / 47.2 / 835 | 27.1 / 58.1 / 186 |
+| YOLO26s + sliced, 0.4 | 1.1 / 45.1 / 1202 | -1.0 / 52.4 / 549 | 28.6 / 58.1 / 184 |
+
+Per-sequence numbers, precision and recall: [`results/tracking_metrics.csv`](results/tracking_metrics.csv), [`results/tracking_metrics_conf_sweep.csv`](results/tracking_metrics_conf_sweep.csv).
+</details>
 
 - **ByteTrack**: motion + IoU association, no camera-motion compensation.
 - **BoT-SORT**: adds global camera-motion compensation (sparse optical flow), which matters when the drone itself moves.
 - **TrackTrack** (Shim et al., CVPR 2025; Ultralytics' default tracker since 8.4): track-perspective association with a multi-cue cost (HMIoU, confidence, corner angle), iterative assignment and track-aware initialisation, with the same motion compensation.
 
-All cells use the Ultralytics tracker code with its default settings, fed by the same cached detections (threshold 0.1). Rows compare detectors and columns compare trackers. FPS per run (detection + tracking, T4) is in `results/tracking_runs*.json`. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. Comparable between runs; not identical to the official MATLAB toolkit.
+All trackers use Ultralytics' default settings and are fed the same cached detections, so rows compare detectors and columns compare trackers. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. Unlike the official MATLAB toolkit, predictions inside *ignored regions* are not discarded. That penalises detectors that find more unannotated small objects, so the sliced rows are likely pessimistic.
 
-### CPU / edge benchmark (640 px, batch 1)
+### CPU / edge benchmark (YOLO26s, 640 px, batch 1, 100 val images)
 
 | Model | Size (MB) | Inference (ms) | End-to-end (ms) | FPS |
 |---|---|---|---|---|
-| best.pt (YOLO26s, PyTorch) | TBD | TBD | TBD | TBD |
-| best.onnx (YOLO26s, ONNX Runtime) | TBD | TBD | TBD | TBD |
-| best.pt + sliced | TBD | - | TBD | TBD |
-| rfdetr_best.pth (RF-DETR-S, PyTorch) | TBD | - | TBD | TBD |
+| best.pt (PyTorch) | 20.3 | 155.6 | 160.7 | 6.2 |
+| best.onnx (ONNX Runtime, static 640x640 input) | 38.2 | 233.2 | 245.0 | 4.1 |
+| **best_dynamic.onnx** (ONNX Runtime, dynamic input) | 38.7 | **111.3** | **119.2** | **8.4** |
+| best.pt + sliced inference (30 images) | 20.3 | - | 1348 | 0.7 |
 
-Measured on: *your CPU, e.g. AMD Ryzen 5 7530U, 16 GB RAM, Windows 11*. Rows without an inference column are timed end to end with a wall clock.
+Measured on an **AMD Ryzen 5 7530U** (6 cores, 8 GB RAM, Windows 11, on battery power), PyTorch 2.15 CPU, ONNX Runtime 1.32, Ultralytics 8.4.220. The sliced row is timed end to end with a wall clock. Full CSVs: [`results/benchmark.csv`](results/benchmark.csv), [`results/benchmark_sliced.csv`](results/benchmark_sliced.csv).
 
 ### What I learned
 
-<!-- 3-5 bullets after you see the results, e.g.: -->
-- CNN vs transformer on tiny objects: does RF-DETR's DINOv2 backbone beat YOLO26 on AP small, and at what speed cost?
-- How much sliced inference buys each detector on small objects, and what it costs in FPS on GPU and CPU.
-- Whether better detections (RF-DETR, slicing) lower ID switches more than a better tracker (BoT-SORT's motion compensation, TrackTrack's association) does.
-- Where both detectors still fail (tiny pedestrians? dense traffic? motion blur?) and what you would change for a real onboard computer.
+<!-- Draft from the numbers: rewrite in your own words. -->
+- **Tiny objects are the whole problem.** 69 % of the boxes are under 32 x 32 px. The model reaches 0.49 AP on large objects but only 0.12 on small ones, and the weakest classes (bicycle, awning-tricycle, people) are the smallest.
+- **Sliced inference is the biggest single gain, but not free.** It gives +51 % AP small and +0.09 mAP50 with no retraining, but costs 6x GPU time and 8x CPU time (0.7 FPS on a laptop CPU). Onboard, it only makes sense for selected frames or regions.
+- **Better detection did not automatically mean better tracking.** Sliced detections lowered precision at every tracker threshold I tried, so MOTA dropped. Part of this is likely the evaluation (ignored regions are not filtered), and part is extra confident false positives; this is the next thing to investigate.
+- **Tracker choice and thresholds matter as much as the detector.** At the default threshold, TrackTrack makes 14x fewer ID switches than ByteTrack. Raising the threshold to 0.4 doubles BoT-SORT's MOTA, and camera-motion compensation cuts ID switches by 60 %, but at a ~2.4x throughput cost on a small CPU.
+- **Export details decide edge speed.** A static 640x640 ONNX model was *slower* than PyTorch because 16:9 frames were padded to squares. A dynamic-shape export ran 1.35x faster than PyTorch (8.4 FPS on a laptop CPU).
+
 
 ## Quick start
 
@@ -130,7 +160,7 @@ python scripts/eval_tracking.py --gt-dir datasets/VisDrone-MOT/val/annotations \
     --pred-dir results/tracks/yolo26s_tracktrack
 
 # 4. Edge: export and benchmark on CPU
-python scripts/export.py --weights weights/best.pt --format onnx
+python scripts/export.py --weights weights/best.pt --format onnx --dynamic
 python scripts/benchmark.py --models weights/best.pt weights/best.onnx \
     --images datasets/VisDrone/images/val --n 100
 

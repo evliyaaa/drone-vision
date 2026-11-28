@@ -24,3 +24,6 @@ venv/
 
 # Detection caches from track.py --det-cache
 cache/
+
+# Unzipped Colab/Kaggle downloads (contents are copied into results/, assets/, weights/)
+outputs*/

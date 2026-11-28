@@ -1,0 +1,4 @@
+model,format,size_MB,imgsz,images,inference_ms_mean,inference_ms_p90,total_ms_mean,FPS,device,cpu
+best.pt,pt,20.3,640,100,155.6,169.4,160.7,6.2,cpu,AMD Ryzen 5 7530U with Radeon Graphics
+best.onnx,onnx,38.2,640,100,233.2,279.7,245.0,4.1,cpu,AMD Ryzen 5 7530U with Radeon Graphics
+best_dynamic.onnx,onnx,38.7,640,100,111.3,130.6,119.2,8.4,cpu,AMD Ryzen 5 7530U with Radeon Graphics
