@@ -1,0 +1,7 @@
+# RF-DETR (Apache-2.0, Roboflow). Kept separate: it pulls in transformers 5 + PyTorch Lightning.
+# Kaggle / training:   pip install -r requirements.txt -r requirements-rfdetr.txt
+# Laptop CPU benchmark only needs rfdetr itself (no [train] extra).
+# transformers 5 needs PyTorch >= 2.6; older torch fails at import with "cannot import BackboneConfigMixin".
+torch>=2.6
+torchvision>=0.21
+rfdetr[train]>=1.12,<2

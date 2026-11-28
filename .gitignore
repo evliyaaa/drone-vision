@@ -1,0 +1,26 @@
+# Data and training outputs (too big for git; weights go in a GitHub Release)
+datasets/
+runs/
+weights/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*_openvino_model/
+*.engine
+*.zip
+
+# Large tracking outputs: commit metrics and the GIF, not every video
+results/tracks/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+.DS_Store
+
+# Detection caches from track.py --det-cache
+cache/

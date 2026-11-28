@@ -1,0 +1,11 @@
+ultralytics>=8.4.63  # YOLO26 + ByteTrack / BoT-SORT / TrackTrack (TrackTrack added in 8.4.63; tested 8.4.220)
+lap>=0.5.12          # assignment solver used by the trackers
+onnx>=1.16
+onnxslim
+onnxruntime>=1.18
+pycocotools>=2.0.7   # small / medium / large AP
+motmetrics>=1.4.0    # MOTA / IDF1
+pandas
+gdown                # VisDrone-MOT download
+py-cpuinfo           # CPU name in benchmark results
+gradio>=4.0          # demo app (optional)
