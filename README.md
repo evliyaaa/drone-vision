@@ -6,7 +6,7 @@ An end-to-end computer vision pipeline for drone footage: **detect** tiny object
 
 | | |
 |---|---|
-| Detectors | **YOLO26s** (CNN, baseline) vs **RF-DETR-S** (transformer, DINOv2 backbone), both fine-tuned on VisDrone2019-DET (10 classes) |
+| Detector | **YOLO26s** fine-tuned on VisDrone2019-DET (10 classes); an RF-DETR-S (transformer) comparison is built and tested, its GPU run is a [next step](#next-steps) |
 | Small objects | Sliced inference (SAHI-style tiles + full frame, merged by NMS) for either detector |
 | Trackers | ByteTrack vs BoT-SORT (camera-motion compensation) vs TrackTrack (Ultralytics' default since 8.4), fed by any detector |
 | Evaluation | COCO mAP incl. small / medium / large objects; MOTA, IDF1, ID switches; all detectors scored by the same code |
@@ -18,7 +18,7 @@ flowchart LR
     A[Drone video] --> S{Sliced<br/>inference?}
     S -->|full frame| B
     S -->|tiles + full frame, NMS| B
-    B[Detector<br/>YOLO26s or RF-DETR-S] --> C{Tracker}
+    B[YOLO26s detector<br/>fine-tuned on VisDrone] --> C{Tracker}
     C -->|ByteTrack| D[Tracks + IDs]
     C -->|BoT-SORT + motion compensation| D
     C -->|TrackTrack| D
@@ -28,7 +28,7 @@ flowchart LR
 
 ## Results
 
-YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with Ultralytics 8.4.220. Raw numbers: [`results/`](results/); all tables below: [`results/comparison.md`](results/comparison.md). RF-DETR rows are in progress.
+YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with Ultralytics 8.4.220. Raw numbers: [`results/`](results/); all tables below: [`results/comparison.md`](results/comparison.md).
 
 ### Detection: VisDrone2019-DET val (548 images, 640 px)
 
@@ -36,8 +36,6 @@ YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with
 |---|---|---|---|---|---|---|---|
 | YOLO26s | 0.365 | 0.213 | 0.123 | 0.318 | **0.492** | 0.199 | **13** |
 | YOLO26s + sliced inference | **0.453** | **0.268** | **0.186** | **0.365** | 0.479 | **0.331** | 76 |
-| RF-DETR-S | pending | | | | | | |
-| RF-DETR-S + sliced inference | pending | | | | | | |
 
 **69 %** of ground-truth boxes in VisDrone val are *small* (< 32 x 32 px), so **AP small** is the column to read. Sliced inference raises it by **51 %** (0.123 → 0.186) and small-object recall by 66 %, for about 6x the GPU time.
 
@@ -48,7 +46,6 @@ YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with
 
 - Same COCO evaluation code (pycocotools, up to 500 detections per image) for every row. Ultralytics' built-in validation reports 0.398 mAP50 / 0.229 mAP50-95 for the same weights; its metric implementation differs from pycocotools, so only the pycocotools numbers are compared here.
 - Sliced inference: overlapping 640 px tiles (20 % overlap) at full resolution, plus the downscaled full frame. Boxes cut by an inner tile edge are dropped, and the rest are merged with class-wise NMS (IoU 0.5).
-- RF-DETR returns at most 300 boxes per pass (its query count). Slicing removes that cap on crowded frames.
 
 <details>
 <summary>Training curves and sample predictions</summary>
@@ -65,8 +62,6 @@ Each cell: **MOTA / IDF1 / ID switches** over all 7 sequences, with ignored regi
 |---|---|---|---|
 | YOLO26s | 37.9 / 53.7 / 757 | 40.5 / **61.8** / 275 | **43.3** / 60.4 / **70** |
 | YOLO26s + sliced | 18.9 / 49.0 / 1173 | 18.7 / 57.3 / 533 | 37.0 / 61.3 / 180 |
-| RF-DETR-S | pending | | |
-| RF-DETR-S + sliced | pending | | |
 
 Throughput on the T4 (detection + tracking, Colab's 2 CPU cores): **45 FPS** with ByteTrack, **19 FPS** with BoT-SORT and TrackTrack, whose camera-motion compensation (sparse optical flow on the full frame) runs on the CPU. With sliced detection: 4–5 FPS.
 
@@ -132,7 +127,7 @@ Training needs a GPU. There are notebooks for two free T4 options, Google Colab 
 |---|---|---|
 | Train YOLO26s | [colab_yolo_train.ipynb](notebooks/colab_yolo_train.ipynb) | [kaggle_train.ipynb](notebooks/kaggle_train.ipynb) (all YOLO steps in one) |
 | YOLO26s evaluation, tracking, ONNX, GIF (uses the trained `best.pt`) | [colab_yolo_post.ipynb](notebooks/colab_yolo_post.ipynb) | (included above) |
-| RF-DETR-S: train, evaluate, track | [colab_rfdetr.ipynb](notebooks/colab_rfdetr.ipynb) | [kaggle_rfdetr.ipynb](notebooks/kaggle_rfdetr.ipynb) |
+| RF-DETR-S: train, evaluate, track (not yet run, see [Next steps](#next-steps)) | [colab_rfdetr.ipynb](notebooks/colab_rfdetr.ipynb) | [kaggle_rfdetr.ipynb](notebooks/kaggle_rfdetr.ipynb) |
 
 **Colab** keeps everything that must survive a disconnect on Google Drive (`MyDrive/drone-vision/`): training checkpoints (`runs/`), results, assets and weights (`outputs/`), and the VisDrone-MOT zip. The dataset itself lives on the local disk (`/content/datasets`). After a disconnect, reconnect and **Run all** again:
 - Training resumes from the last epoch: `last.pt` for YOLO, `last.ckpt` for RF-DETR.
@@ -169,7 +164,7 @@ python scripts/benchmark.py --models weights/best.pt weights/best.onnx \
 python scripts/make_gif.py --video results/tracks/yolo26s_botsort/uav0000086_00000_v.mp4 --out assets/demo.gif
 ```
 
-RF-DETR and sliced inference use the same scripts. `.pth` weights are loaded as RF-DETR, and `--sliced` adds tiling for any detector:
+Sliced inference and the RF-DETR comparison use the same scripts: `--sliced` adds tiling for any detector, and `.pth` weights are loaded as RF-DETR. The RF-DETR commands below are tested but not yet run at full scale (see [Next steps](#next-steps)):
 
 ```bash
 pip install -r requirements-rfdetr.txt     # RF-DETR needs PyTorch >= 2.6
@@ -220,6 +215,7 @@ python scripts/compare.py
 
 ## Next steps
 
+- **RF-DETR-S comparison** (transformer detector, DINOv2 backbone, Apache-2.0). Training, evaluation and tracking are implemented and tested end to end on a small run ([`scripts/train_rfdetr.py`](scripts/train_rfdetr.py), [`notebooks/colab_rfdetr.ipynb`](notebooks/colab_rfdetr.ipynb), resumable). It needs a GPU run (about 20 epochs on a T4) to add RF-DETR rows, plain and sliced, to every table above: CNN vs transformer on tiny objects. RF-DETR returns at most 300 boxes per image (its query count), which slicing lifts on crowded frames.
 - Higher input resolution (960-1280 px), and training on tiles to match sliced inference
 - RF-DETR ONNX / TensorRT export, and INT8 quantisation with OpenVINO, with a speed/accuracy table
 - Robustness tests: blur, low light, compression artefacts
