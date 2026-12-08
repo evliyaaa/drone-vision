@@ -59,12 +59,12 @@ YOLO26s fine-tuned for 50 epochs at 640 px (batch 16, seed 0) on a Colab T4 with
 
 ### Tracking: VisDrone2019-MOT val (7 sequences, 2,846 frames, 5 scored classes)
 
-Each cell: **MOTA / IDF1 / ID switches** over all 7 sequences. ByteTrack and BoT-SORT use detection threshold 0.4, their best in the sweep below; TrackTrack gives the same result at every tested threshold.
+Each cell: **MOTA / IDF1 / ID switches** over all 7 sequences, with ignored regions filtered as in the official toolkit. ByteTrack and BoT-SORT use detection threshold 0.4, their best in the sweep below; TrackTrack uses the default 0.1 (it moves by less than 0.5 points across thresholds).
 
 | Detector | ByteTrack | BoT-SORT | TrackTrack |
 |---|---|---|---|
-| YOLO26s | 31.9 / 51.8 / 772 | 33.8 / 59.5 / 282 | **41.8 / 59.6 / 67** |
-| YOLO26s + sliced | 1.1 / 45.1 / 1202 | -1.0 / 52.4 / 549 | 28.6 / 58.1 / 184 |
+| YOLO26s | 37.9 / 53.7 / 757 | 40.5 / **61.8** / 275 | **43.3** / 60.4 / **70** |
+| YOLO26s + sliced | 18.9 / 49.0 / 1173 | 18.7 / 57.3 / 533 | 37.0 / 61.3 / 180 |
 | RF-DETR-S | pending | | |
 | RF-DETR-S + sliced | pending | | |
 
@@ -75,21 +75,21 @@ Throughput on the T4 (detection + tracking, Colab's 2 CPU cores): **45 FPS** wit
 
 | Detector, threshold | ByteTrack | BoT-SORT | TrackTrack |
 |---|---|---|---|
-| YOLO26s, 0.1 | 18.7 / 48.6 / 997 | 17.1 / 54.4 / 419 | 41.9 / 59.7 / 70 |
-| YOLO26s, 0.25 | 22.5 / 49.6 / 985 | 21.9 / 56.2 / 427 | 41.9 / 59.7 / 70 |
-| YOLO26s, 0.4 | 31.9 / 51.8 / 772 | 33.8 / 59.5 / 282 | 41.8 / 59.6 / 67 |
-| YOLO26s + sliced, 0.1 | -30.3 / 39.9 / 1423 | -40.2 / 45.0 / 784 | 27.1 / 58.1 / 186 |
-| YOLO26s + sliced, 0.25 | -20.1 / 41.6 / 1488 | -27.2 / 47.2 / 835 | 27.1 / 58.1 / 186 |
-| YOLO26s + sliced, 0.4 | 1.1 / 45.1 / 1202 | -1.0 / 52.4 / 549 | 28.6 / 58.1 / 184 |
+| YOLO26s, 0.1 | 29.6 / 51.4 / 975 | 30.3 / 58.1 / 404 | 43.3 / 60.4 / 70 |
+| YOLO26s, 0.25 | 32.2 / 52.3 / 965 | 33.2 / 59.5 / 416 | 43.3 / 60.4 / 70 |
+| YOLO26s, 0.4 | 37.9 / 53.7 / 757 | 40.5 / 61.8 / 275 | 42.9 / 60.2 / 67 |
+| YOLO26s + sliced, 0.1 | -3.9 / 44.3 / 1392 | -9.3 / 50.7 / 764 | 37.0 / 61.3 / 180 |
+| YOLO26s + sliced, 0.25 | 3.6 / 45.9 / 1456 | 0.1 / 52.6 / 812 | 37.0 / 61.3 / 180 |
+| YOLO26s + sliced, 0.4 | 18.9 / 49.0 / 1173 | 18.7 / 57.3 / 533 | 37.7 / 61.0 / 178 |
 
-Per-sequence numbers, precision and recall: [`results/tracking_metrics.csv`](results/tracking_metrics.csv), [`results/tracking_metrics_conf_sweep.csv`](results/tracking_metrics_conf_sweep.csv).
+Per-sequence numbers, precision and recall: [`results/tracking_metrics.csv`](results/tracking_metrics.csv), [`results/tracking_metrics_conf_sweep.csv`](results/tracking_metrics_conf_sweep.csv). The same runs scored without ignored-region filtering: [`results/tracking_unfiltered.csv`](results/tracking_unfiltered.csv).
 </details>
 
 - **ByteTrack**: motion + IoU association, no camera-motion compensation.
 - **BoT-SORT**: adds global camera-motion compensation (sparse optical flow), which matters when the drone itself moves.
 - **TrackTrack** (Shim et al., CVPR 2025; Ultralytics' default tracker since 8.4): track-perspective association with a multi-cue cost (HMIoU, confidence, corner angle), iterative assignment and track-aware initialisation, with the same motion compensation.
 
-All trackers use Ultralytics' default settings and are fed the same cached detections, so rows compare detectors and columns compare trackers. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. > **Note:** the tables above were scored *before* ignored-region filtering was added to `eval_tracking.py`. The official toolkit discards predictions that lie mostly inside *ignored regions* (e.g. distant crowds), and the script now does the same by default; rescoring is in progress. Unfiltered scoring penalises detectors that find more unannotated small objects, so the sliced rows above are likely pessimistic.
+All trackers use Ultralytics' default settings and are fed the same cached detections, so rows compare detectors and columns compare trackers. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. Like the official toolkit's `dropObjects.m`, ground truth and predictions with >= 50 % of their area inside *ignored regions* or "others" boxes (e.g. distant crowds, parked cars) are removed before matching. 11–18 % of the ByteTrack / BoT-SORT boxes fell in such regions (2–11 % for TrackTrack), and without this filter the sliced runs were scored 9–31 MOTA points lower. The official toolkit matches per class, so the numbers are comparable between runs here but not identical to it.
 
 ### CPU / edge benchmark (YOLO26s, 640 px, batch 1, 100 val images)
 
@@ -108,8 +108,8 @@ Measured on an **AMD Ryzen 5 7530U** (6 cores, 8 GB RAM, Windows 11, on AC power
 <!-- Draft from the numbers: rewrite in your own words. -->
 - **Tiny objects are the whole problem.** 69 % of the boxes are under 32 x 32 px. The model reaches 0.49 AP on large objects but only 0.12 on small ones, and the weakest classes (bicycle, awning-tricycle, people) are the smallest.
 - **Sliced inference is the biggest single gain, but not free.** It gives +51 % AP small and +0.09 mAP50 with no retraining, but costs 6x GPU time and about 10x CPU time (1.2 FPS on a laptop CPU, even with ONNX). Onboard, it only makes sense for selected frames or regions.
-- **Better detection did not automatically mean better tracking.** Sliced detections lowered precision at every tracker threshold I tried, so MOTA dropped. Part of this is likely the evaluation (ignored regions are not filtered), and part is extra confident false positives; this is the next thing to investigate.
-- **Tracker choice and thresholds matter as much as the detector.** At the default threshold, TrackTrack makes 14x fewer ID switches than ByteTrack. Raising the threshold to 0.4 doubles BoT-SORT's MOTA, and camera-motion compensation cuts ID switches by 60 %, but at a ~2.4x throughput cost on a small CPU.
+- **Slicing helps tracking recall and identities, not MOTA.** With TrackTrack, sliced detection reaches 61.3 IDF1 and 61 % recall (vs 60.4 IDF1 and 51 % recall without slicing), but MOTA is lower (37.0 vs 43.3) because it also adds confident false positives. My first scoring made slicing look far worse: 11–18 % of the predicted boxes sat in VisDrone's *ignored regions* and were counted as false positives until I filtered them like the official toolkit. Evaluation details can flip a conclusion.
+- **Tracker choice and thresholds matter as much as the detector.** At the default threshold, TrackTrack makes 14x fewer ID switches than ByteTrack. Raising the threshold to 0.4 lifts BoT-SORT's MOTA from 30 to 40, and camera-motion compensation cuts ID switches by about 60 %, but at a ~2.4x throughput cost on a small CPU.
 - **Export details decide edge speed.** A static 640x640 ONNX model was *slower* than PyTorch because 16:9 frames were padded to squares. A dynamic-shape export ran 1.4x faster than PyTorch (12.3 FPS on a laptop CPU).
 
 

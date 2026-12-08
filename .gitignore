@@ -27,3 +27,7 @@ cache/
 
 # Unzipped Colab/Kaggle downloads (contents are copied into results/, assets/, weights/)
 outputs*/
+
+# Local copies of VisDrone data and Drive downloads (never commit dataset images)
+VisDrone*/
+tracks-*/
