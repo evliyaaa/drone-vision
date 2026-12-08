@@ -89,27 +89,28 @@ Per-sequence numbers, precision and recall: [`results/tracking_metrics.csv`](res
 - **BoT-SORT**: adds global camera-motion compensation (sparse optical flow), which matters when the drone itself moves.
 - **TrackTrack** (Shim et al., CVPR 2025; Ultralytics' default tracker since 8.4): track-perspective association with a multi-cue cost (HMIoU, confidence, corner angle), iterative assignment and track-aware initialisation, with the same motion compensation.
 
-All trackers use Ultralytics' default settings and are fed the same cached detections, so rows compare detectors and columns compare trackers. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. Unlike the official MATLAB toolkit, predictions inside *ignored regions* are not discarded. That penalises detectors that find more unannotated small objects, so the sliced rows are likely pessimistic.
+All trackers use Ultralytics' default settings and are fed the same cached detections, so rows compare detectors and columns compare trackers. Scored like the VisDrone MOT benchmark (pedestrian, car, van, truck, bus; ignored ground truth removed), with class-agnostic matching at IoU >= 0.5 using `motmetrics`. > **Note:** the tables above were scored *before* ignored-region filtering was added to `eval_tracking.py`. The official toolkit discards predictions that lie mostly inside *ignored regions* (e.g. distant crowds), and the script now does the same by default; rescoring is in progress. Unfiltered scoring penalises detectors that find more unannotated small objects, so the sliced rows above are likely pessimistic.
 
 ### CPU / edge benchmark (YOLO26s, 640 px, batch 1, 100 val images)
 
 | Model | Size (MB) | Inference (ms) | End-to-end (ms) | FPS |
 |---|---|---|---|---|
-| best.pt (PyTorch) | 20.3 | 155.6 | 160.7 | 6.2 |
-| best.onnx (ONNX Runtime, static 640x640 input) | 38.2 | 233.2 | 245.0 | 4.1 |
-| **best_dynamic.onnx** (ONNX Runtime, dynamic input) | 38.7 | **111.3** | **119.2** | **8.4** |
-| best.pt + sliced inference (30 images) | 20.3 | - | 1348 | 0.7 |
+| best.pt (PyTorch) | 20.3 | 108.6 | 111.8 | 8.9 |
+| best.onnx (ONNX Runtime, static 640x640 input) | 38.2 | 167.4 | 174.3 | 5.7 |
+| **best_dynamic.onnx** (ONNX Runtime, dynamic input) | 38.7 | **76.6** | **81.5** | **12.3** |
+| best.pt + sliced inference (30 images) | 20.3 | - | 1202 | 0.8 |
+| best_dynamic.onnx + sliced inference (30 images) | 38.7 | - | 844 | 1.2 |
 
-Measured on an **AMD Ryzen 5 7530U** (6 cores, 8 GB RAM, Windows 11, on battery power), PyTorch 2.15 CPU, ONNX Runtime 1.32, Ultralytics 8.4.220. The sliced row is timed end to end with a wall clock. Full CSVs: [`results/benchmark.csv`](results/benchmark.csv), [`results/benchmark_sliced.csv`](results/benchmark_sliced.csv).
+Measured on an **AMD Ryzen 5 7530U** (6 cores, 8 GB RAM, Windows 11, on AC power), PyTorch 2.15 CPU, ONNX Runtime 1.32, Ultralytics 8.4.220. The sliced rows are timed end to end with a wall clock. Full CSVs: [`results/benchmark.csv`](results/benchmark.csv), [`results/benchmark_sliced.csv`](results/benchmark_sliced.csv).
 
 ### What I learned
 
 <!-- Draft from the numbers: rewrite in your own words. -->
 - **Tiny objects are the whole problem.** 69 % of the boxes are under 32 x 32 px. The model reaches 0.49 AP on large objects but only 0.12 on small ones, and the weakest classes (bicycle, awning-tricycle, people) are the smallest.
-- **Sliced inference is the biggest single gain, but not free.** It gives +51 % AP small and +0.09 mAP50 with no retraining, but costs 6x GPU time and 8x CPU time (0.7 FPS on a laptop CPU). Onboard, it only makes sense for selected frames or regions.
+- **Sliced inference is the biggest single gain, but not free.** It gives +51 % AP small and +0.09 mAP50 with no retraining, but costs 6x GPU time and about 10x CPU time (1.2 FPS on a laptop CPU, even with ONNX). Onboard, it only makes sense for selected frames or regions.
 - **Better detection did not automatically mean better tracking.** Sliced detections lowered precision at every tracker threshold I tried, so MOTA dropped. Part of this is likely the evaluation (ignored regions are not filtered), and part is extra confident false positives; this is the next thing to investigate.
 - **Tracker choice and thresholds matter as much as the detector.** At the default threshold, TrackTrack makes 14x fewer ID switches than ByteTrack. Raising the threshold to 0.4 doubles BoT-SORT's MOTA, and camera-motion compensation cuts ID switches by 60 %, but at a ~2.4x throughput cost on a small CPU.
-- **Export details decide edge speed.** A static 640x640 ONNX model was *slower* than PyTorch because 16:9 frames were padded to squares. A dynamic-shape export ran 1.35x faster than PyTorch (8.4 FPS on a laptop CPU).
+- **Export details decide edge speed.** A static 640x640 ONNX model was *slower* than PyTorch because 16:9 frames were padded to squares. A dynamic-shape export ran 1.4x faster than PyTorch (12.3 FPS on a laptop CPU).
 
 
 ## Quick start
